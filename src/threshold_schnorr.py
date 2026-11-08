@@ -86,6 +86,52 @@ class Dealer:
                 return
 
 
+class AliceOracle:
+    """
+    Alice's signing oracle for the ROS since it needs many open
+    concurrent sessions (begin) before finishing any of them (respond).
+    Computes exactly what Participant.sign computes, just split in two.
+    """
+    def __init__(self, key_share):
+        if not 1 <= key_share < n:
+            raise ValueError("Invalid key share")
+        self.key_share = key_share
+        self._open_nonces = {}  # session_id -> k_A (unconsumed)
+
+    def public_key(self):
+        return point_mul(G, self.key_share)
+
+    def begin(self, session_id):
+        if session_id in self._open_nonces:
+            raise ValueError(f"Session {session_id} already open")
+        k = random_scalar()
+        self._open_nonces[session_id] = k
+        return point_mul(G, k)  # R_A,i
+
+    def respond(self, session_id, R_B, P, message):
+        if session_id not in self._open_nonces:
+            raise ValueError(f"No open session {session_id}")
+        k = self._open_nonces.pop(session_id)  # one-shot: consumed now
+
+        R = point_add(point_mul(G, k), R_B)
+        if R is None:
+            raise ValueError("Invalid combined nonce")
+
+        x = self.key_share if has_even_y(P) else (-self.key_share % n)
+        if not has_even_y(R):
+            k = -k % n
+
+        e = int.from_bytes(
+            tagged_hash(
+                "BIP0340/challenge",
+                bytes_from_point(R) + bytes_from_point(P) + message
+            ),
+            "big"
+        ) % n
+
+        return (k + e * x) % n
+
+
 def threshold_sign(message, alice, bob):
     if len(message) != 32:
         raise ValueError("Message must be 32 bytes")
