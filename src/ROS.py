@@ -11,7 +11,7 @@ Relies on:
 import hashlib
 from external.bip340.reference import (
     G, n, point_mul, point_add, has_even_y,
-    bytes_from_point, bytes_from_int, tagged_hash
+    bytes_from_point, bytes_from_int, tagged_hash, schnorr_verify
 )
 from src.threshold_schnorr import Dealer, AliceOracle, random_scalar
 
@@ -46,14 +46,22 @@ def open_sessions(alice):
         sessions[i] = alice.begin(i) # a fresh nonce sample
     return sessions # Returns a dict of public points for each session {session_id: R_A_i}
 
-# start of the rushing adversary part
+
 def bob_candidates(sessions, P, m_star): # m_star = m* (aka. forged msg)
     cands = {}
     for i, R_A_i in sessions.items():
-        r0, r1 = random_scalar(), random_scalar() # random nonces
-        R_B0, R_B1 = point_mul(G, r0), point_mul(G, r1) # computing public points for each nonce
-        R0 = point_add(R_A_i, R_B0)
-        R1 = point_add(R_A_i, R_B1)
+        while True: # Each while True just re-samples until that candidate's combined R is even-y
+            r0 = random_scalar()
+            R_B0 = point_mul(G, r0)
+            R0 = point_add(R_A_i, R_B0)
+            if has_even_y(R0):
+                break
+        while True:
+            r1 = random_scalar()
+            R_B1 = point_mul(G, r1)
+            R1 = point_add(R_A_i, R_B1)
+            if has_even_y(R1):
+                break
         c0 = int.from_bytes(tagged_hash("BIP0340/challenge",
              bytes_from_point(R0)+bytes_from_point(P)+m_star), "big") % n
         c1 = int.from_bytes(tagged_hash("BIP0340/challenge",
@@ -69,36 +77,111 @@ def bob_candidates(sessions, P, m_star): # m_star = m* (aka. forged msg)
         cands[i] = {"r0": r0, "r1": r1, "R_B0": R_B0, "R_B1": R_B1, "c0": c0, "c1": c1}
     return cands
 
+# ρ_i = 2^i / (c_i^1 − c_i^0) mod n
 def compute_weights(cands):
     weights = {}
     for i, c in cands.items():
-        diff = (c["c1"] - c["c0"]) % n
-        diff_inv = pow(diff, n - 2, n)      # modular inverse (n is prime)
-        weights[i] = (pow(2, i, n) * diff_inv) % n
+        diff = (c["c1"] - c["c0"]) % n # (c_i^1 − c_i^0)
+        diff_inv = pow(diff, n - 2, n) # -> 1 / diff modular inverse (n is prime)
+        weights[i] = (pow(2, i, n) * diff_inv) % n # 2^i · (1/diff) = 2^i / (c_i^1 − c_i^0) = ρ_i
     return weights
 
+# T0 = −ρ_0
+# from notes its ρ_0 = − Σ_i ρ_i · c_i^0
+# ρ(x1,...,xℓ) = −T0 + Σ_i ρ_i · x_i
 def compute_T0(cands, weights):
     T0 = 0
     for i, c in cands.items():
-        T0 = (T0 + weights[i] * c["c0"]) % n
+        T0 = (T0 + weights[i] * c["c0"]) % n # = Σ_i ρ_i · c_i^0
     return T0
 
+# R* = R_{ℓ+1} = Π_i (R_A,i)^(ρ_i)
+def build_R_star(sessions, weights):
+    R_star = None
+
+    # The loop runs for every session, 
+    # and point_add accumulates (R_A,i)^(ρ_i) into a running total
+    for i, R_A_i in sessions.items():
+        term = point_mul(R_A_i, weights[i]) # computes (R_A,i)^(ρ_i) for one session 
+        # (scaling Alice’s nonce point by that session’s weight)
+        R_star = term if R_star is None else point_add(R_star, term)
+    return R_star
+
+# Compute a forged challenge c* using the forged R*: c* = H(R* || P || m*)
+def compute_c_star(R_star, P, m_star):
+    return int.from_bytes(tagged_hash("BIP0340/challenge",
+        bytes_from_point(R_star) + bytes_from_point(P) + m_star), "big") % n
+
+def compute_bits(c_star, T0, L):
+    target = (c_star - T0) % n # the number whose binary digits tell you everything
+    bits = []
+    for i in range(L):
+        bits.append((target >> i) & 1) # (target >> i) & 1 extracts bit i (shift right by i places, keep only the lowest bit)
+    return bits # tells for sesion i, whther it is a 0 or 1 branch
+
+# Bob actually finishes each session with Alice
+def finish_sessions(alice, cands, bits, P, m_star, bob_key_share):
+    z_squiggle = {} # in notes z^~
+    for i, bit in enumerate(bits):
+        c = cands[i]
+        R_B_chosen = c["R_B1"] if bit else c["R_B0"] # pick whichever of the two candidates matches b_i (the bits that were read of in c*)
+        c_chosen = c["c1"] if bit else c["c0"]
+        z_H = alice.respond(i, R_B_chosen, P, m_star) # z_i^H (H - honest)
+        """
+        Bob actually sends his chosen R_B to Alice, 
+        consuming session i's nonce for real. 
+        Alice computes her honest response the normal way 
+        (same math as Participant.sign)
+        """
+        z_squiggle[i] = (z_H + c_chosen * bob_key_share) % n   # z̃^~_i = z_i^H + c_i^{b_i}·s_C
+        """
+        Bob adds his own contribution
+        (s_C = his secret share - bob_key_share)
+        weighted by that session's chosen challenge, 
+        folding his piece into Alice's honest piece.
+        """
+    return z_squiggle
+
+# final combination z* = Σ_i ρ_i · z̃^~_i (mod n)
+def forge_signature(z_squiggle, weights, n, R_star):
+    z_star = 0
+    for i, zt in z_squiggle.items():
+        z_star = (z_star + weights[i] * zt) % n
+    return R_star, z_star
+
+
 if __name__ == '__main__':
-    alice, bob_key_share, P = setup()
-    print("Combined public key P:", P)
+    outcomes = []
+    for i in range(3): # run it multiple times since it can fail 50%
+        alice, bob_key_share, P = setup()
+        #print("Combined public key P:", P)
+        print("Public key done")
 
-    sessions = open_sessions(alice)
-    print(f"Opened {len(sessions)} sessions")
+        sessions = open_sessions(alice)
+        print(f"Opened {len(sessions)} sessions")
 
-    m_star = hashlib.sha256(b"forged message, never signed").digest()
-    assert len(m_star) == 32
+        m_star = hashlib.sha256(b"forged message, never signed").digest()
+        assert len(m_star) == 32
 
-    cands = bob_candidates(sessions, P, m_star)
-    print(f"Built candidates for {len(cands)} sessions")
-    print("Session 0 candidates: c0 =", cands[0]["c0"], " c1 =", cands[0]["c1"])
+        cands = bob_candidates(sessions, P, m_star)
+        weights = compute_weights(cands)
+        T0 = compute_T0(cands, weights)
 
-    weights = compute_weights(cands)
-    print("Session 0 weight rho_0 =", weights[0])
+        R_star = build_R_star(sessions, weights)
+        c_star = compute_c_star(R_star, P, m_star)
 
-    T0 = compute_T0(cands, weights)
-    print("T0 =", T0)
+        L = n.bit_length()
+        bits = compute_bits(c_star, T0, L)
+
+        z_squiggle = finish_sessions(alice, cands, bits, P, m_star, bob_key_share)
+        R_star, z_star = forge_signature(z_squiggle, weights, n, R_star)
+
+        signature = bytes_from_point(R_star) + bytes_from_int(z_star)
+        public_key = bytes_from_point(P)
+
+        # It might not work right away, because of BIP signature with only x
+        ok = schnorr_verify(m_star, public_key, signature)
+        outcomes.append(ok)
+        print("R* has even y:", has_even_y(R_star))
+        print("Forged signature verifies:", ok)
+    print(outcomes)
