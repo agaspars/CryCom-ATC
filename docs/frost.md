@@ -6,7 +6,7 @@ The experiment uses a trusted dealer, two signing rounds, and signature aggregat
 
 ## Run
 
-cargo run
+cargo run --manifest-path rust/Cargo.toml
 python3 -m unittest discover -s tests -p "test_frost.py" -v
 
 ## External Code

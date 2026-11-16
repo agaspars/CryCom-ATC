@@ -8,7 +8,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def run_frost():
     return subprocess.check_output(
-        ["cargo", "run", "--quiet"],
+        ["cargo", "run", "--quiet", "--manifest-path", str(ROOT / "rust/Cargo.toml")],
         cwd=ROOT,
         text=True,
     )
