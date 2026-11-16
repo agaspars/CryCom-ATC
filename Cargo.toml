@@ -1,0 +1,14 @@
+[package]
+name = "atc-frost"
+version = "0.1.0"
+edition = "2024"
+
+[[bin]]
+name = "atc-frost"
+path = "src/frost.rs"
+
+[dependencies]
+frost-secp256k1-tr = { git = "https://github.com/ZcashFoundation/frost", rev = "0966bd1529aa062ad3b621af99e277f976b1c0f0" }
+rand = "0.10"
+
+hex = "0.4"
