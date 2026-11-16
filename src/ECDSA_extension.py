@@ -2,6 +2,8 @@
 Most of the protocol sequence comes from "Securing DNSSEC Keys via Threshold ECDSA from Generic MPC" paper.
 Specifically the "4.5 Multiparty ECDSA Protocol Using the ABB+" section and fig. 4.
 We use the notation from class for simplicity, but the ideas and logic are the same.
+
+Comments marked NOTE point to the parts in the paper, particularly fig. 4
 """
 
 
@@ -10,6 +12,7 @@ import secrets, hashlib
 from external.bip340.reference import G, n, point_mul, point_add 
 # I will use g = G and q = n notation in comments to match the notes
 
+# NOTE: stands in for Rand() in the paper: getting a uniform value in Z_q
 def random_scalar():
     return secrets.randbelow(n - 1) + 1 # uniform in {1, ..., n-1}
 
@@ -23,6 +26,7 @@ def split_triplet(x, y, z): # used to split (a, b, c) and (u, v, w) triplets
     (x_A, x_B), (y_A, y_B), (z_A, z_B) = split(x), split(y), split(z)
     return (x_A, y_A, z_A), (x_B, y_B, z_B)
 
+# NOTE: Open([x]) in the paper: add exchanged halves
 def reveal(x_A, x_B):
     """
     First value is your own, second is from other participant.
@@ -31,6 +35,7 @@ def reveal(x_A, x_B):
     """
     return (x_A + x_B) % n
 
+# NOTE: H(M) from fig. 4: signing step 3 - plain SHA-256 mod q hash of the message
 def H(message: bytes) -> int:
     """H(M): SHA-256 of the message, as an integer mod n."""
     return int.from_bytes(hashlib.sha256(message).digest(), "big") % n
@@ -66,9 +71,11 @@ class Participant:
         self.t_share = None # half of t = sk * k^-1
         self.signature = None # (r_x, s)
 
+    # NOTE: Convert([sk]) from Fig. 4 key generation - each party's half g^(sk_i)
     def partial_public_key(self):
         return point_mul(G, self.key_share) # g^(sk_i)
 
+    # NOTE: Fig. 4 "User independent preprocessing", step 2: c <- Open([c])
     def c_share(self):
         """The c share to the be sent to the other party"""
         return self.inversion_triplet[2]
@@ -77,6 +84,7 @@ class Participant:
         """Combine the other party's half with mine to get c."""
         self.c = reveal(self.c_share(), other_c_share)
 
+    # NOTE: Fig. 4 "User independent preprocessing" step 3: [k^-1] = [a].
     def declare_inverse(self):
         """
         k^-1_i := a_i, so half of k^-1 is half of a.
@@ -84,6 +92,7 @@ class Participant:
         """
         self.k_inv_share = self.inversion_triplet[0] # k^(-1)_i = a_i
 
+    # NOTE: Fig. 4 "User independent preprocessing" preprocessing step 4: <k> <- Convert([b]) * c^-1.
     def derive_nonce_share(self):
         """
         k_i = b_i * c^-1 mod n (c is public, so only a public number is inverted).
@@ -95,10 +104,13 @@ class Participant:
         b_i = self.inversion_triplet[1]
         self.k_share = (b_i * pow(self.c, -1, n)) % n
 
+    # NOTE: finishes Convert([b]) * c^-1 from step 4: <k> is held as (g^(k_A), g^(k_B))
+    # Opening it is Fig. 4 "Signing" step 1: R <- Open(<k>) = k*G
     def nonce_point_share(self):
         """Broadcast g^(k_i) to the other party: g^(k_i)"""
         return point_mul(G, self.k_share)
 
+    # NOTE: Fig. 4 "Signing" steps 1-2: R <- Open(<k>), then (r_x, r_y) <- R
     def receive_nonce_point(self, other_point):
         """R = g^(k_A) * g^(k_B): add the two points on the curve."""
         self.R = point_add(self.nonce_point_share(), other_point)
@@ -106,6 +118,9 @@ class Participant:
         if self.r_x == 0:
             raise ValueError("r_x = 0, discard this nonce and use a fresh triple")
 
+    # NOTE: first half of "User dependent preprocessing" step 2, Mul([k^-1], [sk]).
+    # The paper says Mul uses RandMul plus Beaver's re-randomization (ABB, Fig. 2),
+    # so this opens d and e from the second triplet (u, v, w).
     def de_share(self):
         """
         Sending the halves of d and e to the other party.
@@ -120,17 +135,21 @@ class Participant:
         e_i = (self.key_share - v_i) % n # e_i = sk_i - v_i
         return d_i, e_i
 
+    # NOTE: the two Open() calls inside Mul: d = Open([k^-1] - [u]), e = Open([sk] - [v])
     def receive_de(self, other_de):
         """d = d_A + d_B and e = e_A + e_B."""
         d_i, e_i = self.de_share()
         self.d = reveal(d_i, other_de[0])
         self.e = reveal(e_i, other_de[1])
 
+    # NOTE: second half of "User dependent preprocessing" step 2:
+    # [sk'] = [sk/k] = Mul([k^-1], [sk]). Our t (called it this way for simplicity) is the paper's sk'_j = sk_j / k.
+    # After this each party holds the final tuple from step 3: (R, k^-1 half, t half)
     def compute_t_share(self):
         """
         t_i = e*a_i + d*sk_i + w_i, and one party (in this case Alice) subtracts d*e.
         
-        t_A + t_B = e*k^(-1) + d*sk + w + d*e (given k^(-1) = d + u, sk = e + v, w = uv) =
+        t_A + t_B = e*k^(-1) + d*sk + w - d*e (given k^(-1) = d + u, sk = e + v, w = uv) =
         = e(d +u) + d(e + v) +uv -de = ed +eu + de + dv + uv -de (this is why only one party adds -de)=
         = (d + u)(e + v)= k^(-1) * sk
         """
@@ -143,13 +162,14 @@ class Participant:
             t_i -= self.d * self.e
         self.t_share = t_i % n
 
+    # NOTE: Fig. 4 "Signing" step 3: [s] = H(M) * [k^-1] + r_x * [sk']
     def s_share(self, message):
         """s_i = h * a_i + r_x * t_i (public numbers multiplied by own shares)"""
         if self.t_share is None or self.r_x is None:
             raise ValueError("preprocessing not finished")
         h = H(message)
         return (h * self.k_inv_share + self.r_x * self.t_share) % n
-
+    # NOTE: Fig. 4 "Signing" step 4: s <- Open([s]), output sigma = (r_x, s)
     def receive_s(self, other_s_share, message):
         """s = s_A + s_B, then the signature is (r_x, s)."""
         s = reveal(self.s_share(message), other_s_share)
@@ -157,21 +177,26 @@ class Participant:
             raise ValueError("s = 0, discard and use a fresh set")
         self.signature = (self.r_x, s)
 
-
+# NOTE: plays the role of the paper's RandMul() and Rand(), done once offline.
+# The paper uses a generic MPC engine here. We use a trusted dealer instead.
+# If time allows we might extend this for MPC
 class Dealer:
     @staticmethod
     def setup():
         # key: sk = sk_A + sk_B, retry only if sk = 0
+        # NOTE: Fig. 4 "Key Generation": [sk] <- Rand().
         while True:
             sk_A, sk_B = random_scalar(), random_scalar()
             if (sk_A + sk_B) % n != 0:
                 break
 
         # inversion triplet: c = a*b
+        # NOTE: Fig. 4 "User independent preprocessing", step 1: ([a],[b],[c]) <- RandMul()
         a, b = random_scalar(), random_scalar()
         c = (a * b) % n
 
         # multiplication triplet: w = u*v
+        # NOTE: not written directly in Fig. 4 but this is the RandMul() hidden inside Mul([k^-1],[sk])
         u, v = random_scalar(), random_scalar()
         w = (u * v) % n
 
@@ -192,6 +217,7 @@ if __name__ == '__main__':
 
     # pk = g^(sk_A) * g^(sk_B) = g^(sk_A + sk_B) = g^sk
     sk = add(alice.key_share, bob.key_share)
+    # NOTE: Fig. 4 "Key Generation": pk = Open(Convert([sk]))
     pk = point_add(alice.partial_public_key(), bob.partial_public_key())
 
     # reveal c: each party sends its half, each then computes c itself
