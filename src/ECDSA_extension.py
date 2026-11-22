@@ -8,6 +8,7 @@ Comments marked NOTE point to the parts in the paper, particularly fig. 4
 
 
 import secrets, hashlib
+from src.bedoza import beaver_share
 
 from external.bip340.reference import G, n, point_mul, point_add 
 # I will use g = G and q = n notation in comments to match the notes
@@ -155,12 +156,10 @@ class Participant:
         """
         if self.d is None:
             raise ValueError("d and e not revealed yet")
-        _, _, w_i = self.mult_triplet
-        t_i = self.e * self.k_inv_share + self.d * self.key_share + w_i
-        # You only need to take away de for one party
-        if self.is_first:
-            t_i -= self.d * self.e
-        self.t_share = t_i % n
+        self.t_share = beaver_share(
+            self.k_inv_share, self.key_share,
+            self.mult_triplet, self.d, self.e, self.is_first
+        )
 
     # NOTE: Fig. 4 "Signing" step 3: [s] = H(M) * [k^-1] + r_x * [sk']
     def s_share(self, message):
