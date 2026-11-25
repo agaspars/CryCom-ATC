@@ -1,48 +1,46 @@
-# Two-Party Schnorr
+# CryCom and ATC
 
-Simple two-party Schnorr signing prototype using BIP-340 and secp256k1.
+This is the 2 course projects about threshold signatures and secure computation
+
+## For Cryptographic Computing
+
+A threshold wallet with Schnorr and ECDSA signing
+
+Uses additive secret sharing, trusted dealer preprocessing and also Beaver triples
+
+## For Advanced Topics in Cybersecurity
+
+Threshold Schnorr, ROS attacks and FROST
+
+We are trying to mostly cover basic threshold signing and its security limitations
+
+## Implementation
+
+* `src/schnorr.py` Standard BIP-340 Schnorr
+* `src/threshold_schnorr.py` Two party Schnorr
+* `src/ECDSA_extension.py` Threshold ECDSA
+* `src/bedoza.py` Basic arithmetic MPC
+* `src/ROS.py` ROS experiment
+* `src/frost.rs` FROST signing in Rust
+* `tests/` Tests for both projects
+
+## Run
+    python3 -m pip install pytest coincurve
+    python3 -m pytest -q
+    python3 -m src.ECDSA_extension
+    cargo run --quiet --manifest-path rust/Cargo.toml
 
 ## Sources
 
-Original Bitcoin reference implementation:
-https://github.com/bitcoin/bips/tree/master/bip-0340
+Bitcoin BIP-340 https://github.com/bitcoin/bips/tree/master/bip-0340
+The original Bitcoin reference code and test vectors are kept unchanged in `external/bip340/`
 
-Bitcoin Core libsecp256k1:
-https://github.com/bitcoin-core/secp256k1
+FROST comes from https://github.com/ZcashFoundation/frost
 
-The files in `external/bip340/` are copied directly from Bitcoin's
-GitHub repository and are not modified.
+More details in `docs/crycom.md` and `docs/frost.md`
 
-Our code in `src/` uses these functions for elliptic-curve operations,
-hashing and signature verification.
+## Limitations
 
-## Files
+Educational simulations without networking or full malicious security
 
-- external/bip340/reference.py: Original Bitcoin Schnorr implementation.
-- external/bip340/test-vectors.csv: Official BIP-340 test vectors.
-- external/bip340/SOURCE.md: GitHub source links.
-- src/schnorr.py: Standard Schnorr using coincurve.
-- src/threshold_schnorr.py: Two-party signing with Alice, Bob and dealer.
-- tests/: Correctness tests.
-
-## Protocol
-
-1. Dealer generates additive key shares.
-2. Dealer generates fresh nonce shares.
-3. Alice and Bob compute their public key and nonce points.
-4. Each party computes its partial signature.
-5. Partial signatures are added.
-6. The result is verified using BIP-340.
-
-## Security
-
-This is a single-process simulator with a trusted dealer and
-passive (semi-honest) participants.
-
-It does not implement BeDOZa, malicious security, network communication
-or persistent nonce storage. Do not use it with real funds.
-
-## Tests
-
-    python3 -m pytest -q -p no:cacheprovider
-    python3 external/bip340/reference.py
+P.S. This is not intended for real production use

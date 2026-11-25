@@ -4,7 +4,7 @@ from external.bip340.reference import schnorr_verify
 from src.frost import run_frost
 
 
-def sign():
+def signing():
     output = run_frost()
 
     values = {}
@@ -19,8 +19,9 @@ def sign():
 
 class TestFrost(unittest.TestCase):
 
+    # Check final FROST signature
     def test_signing(self):
-        result = sign()
+        result = signing()
 
         self.assertEqual(result["Signature verified"], "true")
 
@@ -30,8 +31,9 @@ class TestFrost(unittest.TestCase):
 
         self.assertTrue(schnorr_verify(message, public_key, signature))
 
+    # Reject an incorrect message
     def test_wrong_message(self):
-        result = sign()
+        result = signing()
 
         public_key = bytes.fromhex(result["Public key"])[1:]
         signature = bytes.fromhex(result["Signature"])
@@ -40,9 +42,10 @@ class TestFrost(unittest.TestCase):
             schnorr_verify(b"Wrong message", public_key, signature)
         )
 
+    # Check fresh signing outputs
     def test_fresh_signatures(self):
-        first = sign()
-        second = sign()
+        first = signing()
+        second = signing()
 
         self.assertNotEqual(first["Signature"], second["Signature"])
 

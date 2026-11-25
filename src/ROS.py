@@ -2,9 +2,9 @@
 ROS forgery against threshold_schnorr.py's two-round protocol.
 
 Relies on:
-  - AliceOracle.begin(session_id) which opens a session, returns R_A,i
-  - AliceOracle.respond(session_id, R_B, P, message) -> returns z_A,i
-    (consumes the session's nonce; same math as Participant.sign)
+  - AliceSignOrac.start(session_id) which opens a session, returns R_A,i
+  - AliceSignOrac.answer(session_id, R_B, P, message) -> returns z_A,i
+    (consumes the session's nonce; same math as Participant.signing)
   - Dealer.setup() gives honest key split (alice_share, bob_share)
   - Bob is NOT wrapped in Participant: since the attack is his deviation from honest nonce sampling.
 """
@@ -13,20 +13,20 @@ from external.bip340.reference import (
     G, n, point_mul, point_add, has_even_y,
     bytes_from_point, bytes_from_int, tagged_hash, schnorr_verify
 )
-from src.threshold_schnorr import Dealer, AliceOracle, random_scalar
+from src.threshold_schnorr import Dealer, AliceSignOrac, rand_scalar
 
 def setup():
     alice_p, bob_p = Dealer.setup() # Returns participant objects, from which you get key_share for each (__init__ part in Participant)
     """
-    a , b = random_scalar(), random_scalar()
+    a , b = rand_scalar(), rand_scalar()
         if (a + b) % n: # ensures non-zero mod, since s = 0 would give g^0
             return Participant(a), Participant(b)
 
-    random_scalar() is secrets.randbelow(n-1) + 1 which draws frm {1, ..., n-1}
+    rand_scalar() is secrets.randbelow(n-1) + 1 which draws frm {1, ..., n-1}
     
     To summarise: Trusted dealer gives out s_A + s_B = s
     """
-    alice = AliceOracle(alice_p.key_share) #Use AliceOracle to be able to open multiple nonces at once
+    alice = AliceSignOrac(alice_p.key_share) #Use AliceSignOrac to be able to open multiple nonces at once
     bob_key_share = bob_p.key_share
 
 
@@ -43,7 +43,7 @@ def open_sessions(alice):
     L = n.bit_length()
     sessions = {}
     for i in range(L):
-        sessions[i] = alice.begin(i) # a fresh nonce sample
+        sessions[i] = alice.start(i) # a fresh nonce sample
     return sessions # Returns a dict of public points for each session {session_id: R_A_i}
 
 
@@ -51,13 +51,13 @@ def bob_candidates(sessions, P, m_star): # m_star = m* (aka. forged msg)
     cands = {}
     for i, R_A_i in sessions.items():
         while True: # Each while True just re-samples until that candidate's combined R is even-y
-            r0 = random_scalar()
+            r0 = rand_scalar()
             R_B0 = point_mul(G, r0)
             R0 = point_add(R_A_i, R_B0)
             if has_even_y(R0):
                 break
         while True:
-            r1 = random_scalar()
+            r1 = rand_scalar()
             R_B1 = point_mul(G, r1)
             R1 = point_add(R_A_i, R_B1)
             if has_even_y(R1):
@@ -126,12 +126,12 @@ def finish_sessions(alice, cands, bits, P, m_star, bob_key_share):
         c = cands[i]
         R_B_chosen = c["R_B1"] if bit else c["R_B0"] # pick whichever of the two candidates matches b_i (the bits that were read of in c*)
         c_chosen = c["c1"] if bit else c["c0"]
-        z_H = alice.respond(i, R_B_chosen, P, m_star) # z_i^H (H - honest)
+        z_H = alice.answer(i, R_B_chosen, P, m_star) # z_i^H (H - honest)
         """
         Bob actually sends his chosen R_B to Alice, 
         consuming session i's nonce for real. 
         Alice computes her honest response the normal way 
-        (same math as Participant.sign)
+        (same math as Participant.signing)
         """
         z_squiggle[i] = (z_H + c_chosen * bob_key_share) % n   # z̃^~_i = z_i^H + c_i^{b_i}·s_C
         """

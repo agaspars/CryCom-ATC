@@ -1,4 +1,4 @@
-"""Simple two-party arithmetic MPC with a trusted dealer."""
+# Basic arithmetic MPC with a trusted dealer
 
 import secrets
 from external.bip340.reference import n
@@ -22,17 +22,20 @@ def scale(x, c):
 
 
 def triple():
-    a, b = secrets.randbelow(n), secrets.randbelow(n)
-    return share(a), share(b), share(a * b)
+    u, v = secrets.randbelow(n), secrets.randbelow(n)
+    return share(u), share(v), share(u * v)
 
 
 def multiply(x, y, t):
-    a, b, c = t
-    d = open_share(add(x, scale(a, -1)))
-    e = open_share(add(y, scale(b, -1)))
-    return add(add(c, scale(b, d)), add(scale(a, e), (d * e % n, 0)))
+    u, v, w = t
+
+    d = open_share(add(x, scale(u, -1)))
+    e = open_share(add(y, scale(v, -1)))
+
+    # Add the public term once
+    return add(add(w, scale(v, d)), add(scale(u, e), (d * e % n, 0)))
 
 
-def beaver_share(x, y, triple, d, e, first=False):
-    u, v, w = triple
+def beaver_triple_share(x, y, triple, d, e, first=False):
+    _, _, w = triple
     return (w + e * x + d * y - (d * e if first else 0)) % n

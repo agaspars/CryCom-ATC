@@ -8,7 +8,7 @@ Comments marked NOTE point to the parts in the paper, particularly fig. 4
 
 
 import secrets, hashlib
-from src.bedoza import beaver_share
+from src.bedoza import beaver_triple_share
 
 from external.bip340.reference import G, n, point_mul, point_add 
 # I will use g = G and q = n notation in comments to match the notes
@@ -156,7 +156,7 @@ class Participant:
         """
         if self.d is None:
             raise ValueError("d and e not revealed yet")
-        self.t_share = beaver_share(
+        self.t_share = beaver_triple_share(
             self.k_inv_share, self.key_share,
             self.mult_triplet, self.d, self.e, self.is_first
         )
