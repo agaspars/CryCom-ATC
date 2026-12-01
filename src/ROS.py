@@ -2,9 +2,9 @@
 ROS forgery against threshold_schnorr.py's two-round protocol.
 
 Relies on:
-  - AliceOracle.begin(session_id) which opens a session, returns R_A,i
-  - AliceOracle.respond(session_id, R_B, P, message) -> returns z_A,i
-    (consumes the session's nonce; same math as Participant.sign)
+  - AliceSignOrac.start(session_id) which opens a session, returns R_A,i
+  - AliceSignOrac.answer(session_id, R_B, P, message) -> returns z_A,i
+    (consumes the session's nonce; same math as Participant.signing)
   - Dealer.setup() gives honest key split (alice_share, bob_share)
   - Bob is NOT wrapped in Participant: since the attack is his deviation from honest nonce sampling.
 """
@@ -13,7 +13,7 @@ from external.bip340.reference import (
     G, n, point_mul, point_add, has_even_y,
     bytes_from_point, bytes_from_int, tagged_hash, schnorr_verify
 )
-from src.threshold_schnorr import Dealer, AliceOracle, random_scalar
+from src.threshold_schnorr import Dealer, AliceSignOrac, rand_scalar
 
 def setup():
     """
@@ -40,7 +40,7 @@ def open_sessions(alice):
     L = n.bit_length()
     sessions = {}
     for i in range(L):
-        sessions[i] = alice.begin(i) # a fresh nonce sample
+        sessions[i] = alice.start(i) # a fresh nonce sample
     return sessions # Returns a dict of public points for each session {session_id: R_A_i}
 
 
@@ -142,7 +142,7 @@ def finish_sessions(alice, cands, bits, P, messages, bob_key_share):
         Bob actually sends his chosen R_B to Alice, 
         consuming session i's nonce for real. 
         Alice computes her honest response the normal way 
-        (same math as Participant.sign)
+        (same math as Participant.signing)
         """
         z_squiggle[i] = (z_H + c_chosen * bob_key_share) % n   # z̃^~_i = z_i_H + c_i^{b_i}·s_C  (H- honest, C - corrupt)
         """
