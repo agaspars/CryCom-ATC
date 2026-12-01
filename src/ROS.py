@@ -23,7 +23,7 @@ def setup():
     resample both shares if they sum to 0, since x = 0 would give P = g^0, the identity point.
     """
     alice_p, bob_p = Dealer.setup() # Returns participant objects, from which you get key_share for each (__init__ part in Participant)
-    alice = AliceOracle(alice_p.key_share) #Use AliceOracle to be able to open multiple nonces at once
+    alice = AliceSignOrac(alice_p.key_share) #Use AliceOracle to be able to open multiple nonces at once
     bob_key_share = bob_p.key_share # x_B, Bob's own share
 
 
@@ -48,23 +48,24 @@ def bob_candidates(sessions, P, messages):
     cands = {}
     for i, R_A_i in sessions.items():
         m_i = messages[i]
-        while True: # Each while True just re-samples until that candidate's combined R is even-y
-            r0 = random_scalar() # Nonce for 0 bit
+        while True:
+            r0 = rand_scalar() # Nonce for 0 bit
             R_B0 = point_mul(G, r0)
             R0 = point_add(R_A_i, R_B0)
-            if has_even_y(R0):
-                break
-        while True:
-            r1 = random_scalar() # Nonce for 1 bit
+            if not has_even_y(R0):
+                continue
+            r1 = rand_scalar() # Nonce for 1 bit
             R_B1 = point_mul(G, r1)
             R1 = point_add(R_A_i, R_B1)
-            if has_even_y(R1):
+            if not has_even_y(R1):
+                continue
+            # A challenge for each 0 and 1: c = H(R_b || P || m_i)
+            c0 = int.from_bytes(tagged_hash("BIP0340/challenge",
+                bytes_from_point(R0)+bytes_from_point(P)+m_i), "big") % n
+            c1 = int.from_bytes(tagged_hash("BIP0340/challenge",
+                bytes_from_point(R1)+bytes_from_point(P)+m_i), "big") % n
+            if c0 != c1: # Small chance of this happening
                 break
-        # A challenge for each 0 and 1: c = H(R_b || P || m_i)
-        c0 = int.from_bytes(tagged_hash("BIP0340/challenge",
-             bytes_from_point(R0)+bytes_from_point(P)+m_i), "big") % n
-        c1 = int.from_bytes(tagged_hash("BIP0340/challenge",
-             bytes_from_point(R1)+bytes_from_point(P)+m_i), "big") % n
         """
         bytes_from_point(R0) -> 32 byte x-only encoding
         same for the combined public key P
@@ -107,6 +108,7 @@ def build_R_star(sessions, weights):
     return R_star
 
 # Compute a forged challenge c* using the forged R*: c* = H(R* || P || m*)
+# The whole point of the attack is to hit this value while using the derived weights
 def compute_c_star(R_star, P, m_star):
     return int.from_bytes(tagged_hash("BIP0340/challenge",
         bytes_from_point(R_star) + bytes_from_point(P) + m_star), "big") % n
@@ -133,11 +135,12 @@ def check_ros_equation(cands, weights, bits, c_star, n):
 # Bob actually finishes each session with Alice
 def finish_sessions(alice, cands, bits, P, messages, bob_key_share):
     z_squiggle = {} # in notes z^~
+    x_B = bob_key_share if has_even_y(P) else (-bob_key_share) % n  # match Alice's key-share parity convention
     for i, bit in enumerate(bits):
         c = cands[i]
         R_B_chosen = c["R_B1"] if bit else c["R_B0"] # pick whichever of the two candidates matches b_i (the bits that were read of in c*)
         c_chosen = c["c1"] if bit else c["c0"]
-        z_H = alice.respond(i, R_B_chosen, P, messages[i]) # z_i^H (H - honest)
+        z_H = alice.answer(i, R_B_chosen, P, messages[i]) # z_i^H (H - honest)
         """
         Bob actually sends his chosen R_B to Alice, 
         consuming session i's nonce for real. 
