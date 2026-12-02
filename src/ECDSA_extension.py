@@ -93,32 +93,6 @@ class Participant:
         """
         self.k_inv_share = self.inversion_triplet[0] # k^(-1)_i = a_i
 
-    # NOTE: Fig. 4 "User independent preprocessing" preprocessing step 4: <k> <- Convert([b]) * c^-1.
-    def derive_nonce_share(self):
-        """
-        k_i = b_i * c^-1 mod n (c is public, so only a public number is inverted).
-        k = a^-1 = b * c^-1 (since c = ab, and c is public).
-        two half nonces combined: k_A + k_b = (b_A + b_B) c^(-1) = b c^(-1) = k
-        """
-        if self.c is None:
-            raise ValueError("c not revealed")
-        b_i = self.inversion_triplet[1]
-        self.k_share = (b_i * pow(self.c, -1, n)) % n
-
-    # NOTE: finishes Convert([b]) * c^-1 from step 4: <k> is held as (g^(k_A), g^(k_B))
-    # Opening it is Fig. 4 "Signing" step 1: R <- Open(<k>) = k*G
-    def nonce_point_share(self):
-        """Broadcast g^(k_i) to the other party: g^(k_i)"""
-        return point_mul(G, self.k_share)
-
-    # NOTE: Fig. 4 "Signing" steps 1-2: R <- Open(<k>), then (r_x, r_y) <- R
-    def receive_nonce_point(self, other_point):
-        """R = g^(k_A) * g^(k_B): add the two points on the curve."""
-        self.R = point_add(self.nonce_point_share(), other_point)
-        self.r_x = self.R[0] % n
-        if self.r_x == 0:
-            raise ValueError("r_x = 0, discard this nonce and use a fresh triple")
-
     # NOTE: first half of "User dependent preprocessing" step 2, Mul([k^-1], [sk]).
     # The paper says Mul uses RandMul plus Beaver's re-randomization (ABB, Fig. 2),
     # so this opens d and e from the second triplet (u, v, w).
@@ -160,6 +134,32 @@ class Participant:
             self.k_inv_share, self.key_share,
             self.mult_triplet, self.d, self.e, self.is_first
         )
+
+       # NOTE: Fig. 4 "User independent preprocessing" preprocessing step 4: <k> <- Convert([b]) * c^-1.
+    def derive_nonce_share(self):
+        """
+        k_i = b_i * c^-1 mod n (c is public, so only a public number is inverted).
+        k = a^-1 = b * c^-1 (since c = ab, and c is public).
+        two half nonces combined: k_A + k_b = (b_A + b_B) c^(-1) = b c^(-1) = k
+        """
+        if self.c is None:
+            raise ValueError("c not revealed")
+        b_i = self.inversion_triplet[1]
+        self.k_share = (b_i * pow(self.c, -1, n)) % n
+
+    # NOTE: finishes Convert([b]) * c^-1 from step 4: <k> is held as (g^(k_A), g^(k_B))
+    # Opening it is Fig. 4 "Signing" step 1: R <- Open(<k>) = k*G
+    def nonce_point_share(self):
+        """Broadcast g^(k_i) to the other party: g^(k_i)"""
+        return point_mul(G, self.k_share)
+
+    # NOTE: Fig. 4 "Signing" steps 1-2: R <- Open(<k>), then (r_x, r_y) <- R
+    def receive_nonce_point(self, other_point):
+        """R = g^(k_A) * g^(k_B): add the two points on the curve."""
+        self.R = point_add(self.nonce_point_share(), other_point)
+        self.r_x = self.R[0] % n
+        if self.r_x == 0:
+            raise ValueError("r_x = 0, discard this nonce and use a fresh triple")
 
     # NOTE: Fig. 4 "Signing" step 3: [s] = H(M) * [k^-1] + r_x * [sk']
     def s_share(self, message):
@@ -232,14 +232,6 @@ if __name__ == '__main__':
     alice.derive_nonce_share()
     bob.derive_nonce_share()
 
-    # Exchange the k_i by sending g^(k_i)
-    alice_nonce, bob_nonce = alice.nonce_point_share(), bob.nonce_point_share()
-    # Give g^(k_i) to the other party 
-    # and both compute nonce point R = g^k = g^(k_A) g^(k_B) = g^(k_A + k_B)
-    alice.receive_nonce_point(bob_nonce)
-    bob.receive_nonce_point(alice_nonce)
-    # after this you have the x coordinate of the Nonce R (r_x, y)
-
     # mask with the multiplication triplet and reveal d and e
     de_A, de_B = alice.de_share(), bob.de_share()
     alice.receive_de(de_B)
@@ -249,8 +241,18 @@ if __name__ == '__main__':
     alice.compute_t_share()
     bob.compute_t_share()
 
-    # Final part: compute signature scalars s locally and exchange them
     message = b"threshold ecdsa"
+
+    # Opening the nonce point R
+    # Exchange the k_i by sending g^(k_i)
+    alice_nonce, bob_nonce = alice.nonce_point_share(), bob.nonce_point_share()
+    # Give g^(k_i) to the other party 
+    # and both compute nonce point R = g^k = g^(k_A) g^(k_B) = g^(k_A + k_B)
+    alice.receive_nonce_point(bob_nonce)
+    bob.receive_nonce_point(alice_nonce)
+    # after this you have the x coordinate of the Nonce R (r_x, y)
+
+    # Final part: compute signature scalars s locally and exchange them
     s_A, s_B = alice.s_share(message), bob.s_share(message)
     alice.receive_s(s_B, message)
     bob.receive_s(s_A, message)
