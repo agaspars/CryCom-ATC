@@ -147,7 +147,7 @@ def finish_sessions(alice, cands, bits, P, messages, bob_key_share):
         Alice computes her honest response the normal way 
         (same math as Participant.signing)
         """
-        z_squiggle[i] = (z_H + c_chosen * bob_key_share) % n   # z̃^~_i = z_i_H + c_i^{b_i}·s_C  (H- honest, C - corrupt)
+        z_squiggle[i] = (z_H + c_chosen * x_B) % n   # z̃^~_i = z_i_H + c_i^{b_i}·s_C  (H- honest, C - corrupt)
         """
         Bob adds his own contribution
         (s_C = his secret share - bob_key_share)
@@ -166,7 +166,7 @@ def forge_signature(z_squiggle, weights, n, R_star):
 
 if __name__ == '__main__':
     outcomes = []
-    while True: # Run it multiple times isn ce BIp can fail because of an uneven y coordinate
+    while True:
         alice, bob_key_share, P = setup()
         #print("Combined public key P:", P)
         print("Public key done")
