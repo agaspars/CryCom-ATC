@@ -1,18 +1,18 @@
 # CryCom and ATC
 
-This is the 2 course projects about threshold signatures and secure computation
+Two course projects at Aarhus University about threshold signatures and secure computation, by Arnas Bielinis and Andrejs Gaspars.
 
 ## For Cryptographic Computing
 
-A threshold wallet with Schnorr and ECDSA signing
+A threshold wallet from BeDOZa: two party Schnorr and ECDSA signing.
 
-Uses additive secret sharing, trusted dealer preprocessing and also Beaver triples
+Uses additive secret sharing, trusted dealer preprocessing and Beaver triples. Details in [`docs/crycom.md`](docs/crycom.md).
 
 ## For Advanced Topics in Cybersecurity
 
 Threshold Schnorr, ROS attacks and FROST
 
-We are trying to mostly cover basic threshold signing and its security limitations
+We cover basic threshold signing and its security limitations: the ROS attack on our two party Schnorr scheme, and FROST as the protection against it. Details in [`docs/ros_and_frost.md`](docs/ros_and_frost.md).
 
 ## Implementation
 
@@ -24,10 +24,16 @@ We are trying to mostly cover basic threshold signing and its security limitatio
 * `src/frost.rs` FROST signing in Rust
 * `tests/` Tests for both projects
 
+## Requirements
+
+* Python 3 with `pytest` and `coincurve`
+* Rust and cargo, for the FROST part
+
 ## Run
     python3 -m pip install pytest coincurve
     python3 -m pytest -q
     python3 -m src.ECDSA_extension
+    python3 -m src.ROS
     cargo run --quiet --manifest-path rust/Cargo.toml
 
 ## Sources
@@ -37,10 +43,11 @@ The original Bitcoin reference code and test vectors are kept unchanged in `exte
 
 FROST comes from https://github.com/ZcashFoundation/frost
 
-More details in `docs/crycom.md` and `docs/frost.md`
-
 ## Limitations
 
-Educational simulations without networking or full malicious security
+These are educational simulations. Both parties run in one process with a trusted dealer, and there is no networking or full malicious security.
 
-P.S. This is not intended for real production use
+* ECDSA triples are not marked as used, so reusing one would leak the key.
+* The ROS experiment attacks our own simple Schnorr scheme, not a real system.
+
+Not for production use.
