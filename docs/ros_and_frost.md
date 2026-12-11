@@ -12,7 +12,6 @@ Our experiment attacks the two party scheme in `src/threshold_schnorr.py`. It op
 ### Notes
 * The attack succeeds in about half of the runs, because the final nonce point must have an even y coordinate. The script tries again when it does not.
 * The attack is against our own simple scheme, which has no nonce commitments. It does not work against the FROST implementation bellow.
-* The original FROST was also broken by this attack. The Zcash library uses binding factors, which tie each nonce to the message and the signer set and stop the attack.
 
 ## FROST
 
